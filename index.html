@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1e88e5">
+<title>Agenda 2027</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#f5f7fa;color:#222}
+header{position:sticky;top:0;z-index:5;background:#1e88e5;color:#fff;padding:12px 14px;display:flex;justify-content:space-between;align-items:center;padding-top:calc(12px + env(safe-area-inset-top,0px))}
+header h1{margin:0;font-size:20px}
+header button{background:#fff;color:#1e88e5;border:0;border-radius:8px;padding:8px 10px;font-weight:600;font-size:13px;margin-left:6px;cursor:pointer}
+.legenda{display:flex;flex-wrap:wrap;gap:6px 12px;padding:10px 14px;font-size:12px;background:#fff;border-bottom:1px solid #e0e0e0}
+.legenda span{display:flex;align-items:center;gap:5px}
+.pallino-mini{width:12px;height:12px;border-radius:50%;display:inline-block}
+main{padding:12px;display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px}
+.mese{background:#fff;border-radius:14px;padding:12px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.mese h2{margin:0 0 8px;font-size:17px;color:#1e88e5}
+.griglia{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}
+.gs{font-size:11px;color:#888;font-weight:600;padding-bottom:2px}
+.giorno{width:100%;aspect-ratio:1;border:0;border-radius:50%;font-size:13px;font-weight:600;cursor:pointer;display:flex;align-items:center;justify-content:center;position:relative;padding:0}
+.giorno.oggi{outline:3px solid #ff7043;outline-offset:1px}
+.punto{position:absolute;bottom:3px;left:50%;transform:translateX(-50%);width:4px;height:4px;border-radius:50%;background:currentColor;opacity:.85}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:flex-end;justify-content:center;z-index:10}
+.modal.aperto{display:flex}
+.scheda{background:#fff;width:100%;max-width:560px;max-height:92vh;overflow:auto;border-radius:18px 18px 0 0;padding:16px 16px calc(24px + env(safe-area-inset-bottom,0px))}
+@media(min-width:700px){.modal{align-items:center}.scheda{border-radius:18px}}
+.scheda h3{margin:0 0 4px;font-size:18px;color:#1e88e5}
+.blocco{border-top:1px solid #eee;padding-top:10px;margin-top:12px}
+.blocco h4{margin:0 0 6px;font-size:13px;text-transform:uppercase;letter-spacing:.5px;color:#555}
+.riga{display:flex;gap:6px;margin-bottom:6px}
+input[type=text],input[type=number],select{flex:1;padding:9px;border:1px solid #ccc;border-radius:8px;font-size:16px;min-width:0}
+.btn{background:#1e88e5;color:#fff;border:0;border-radius:8px;padding:9px 14px;font-weight:600;cursor:pointer;font-size:16px}
+.voce{display:flex;justify-content:space-between;align-items:center;gap:8px;background:#f5f7fa;border-radius:8px;padding:7px 10px;margin-bottom:5px;font-size:15px}
+.voce small{display:block;color:#1e88e5;font-weight:600;font-size:12px}
+.del{background:none;border:0;color:#c62828;font-size:22px;cursor:pointer;padding:0 4px;line-height:1}
+.info{font-size:12px;color:#666;margin-top:2px}
+.chiudi{width:100%;margin-top:18px;padding:12px;background:#eceff1;border:0;border-radius:10px;font-size:16px;font-weight:600;cursor:pointer}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Agenda 2027</h1>
+  <div>
+    <button id="esporta">Esporta</button>
+    <button id="importa">Importa</button>
+    <input type="file" id="file" accept="application/json,.json" hidden>
+  </div>
+</header>
+
+<div class="legenda">
+  <span><i class="pallino-mini" style="background:#e53935"></i>sotto 6 h</span>
+  <span><i class="pallino-mini" style="background:#fb8c00"></i>6–7 h</span>
+  <span><i class="pallino-mini" style="background:#43a047"></i>7–9 h</span>
+  <span><i class="pallino-mini" style="background:#1e88e5"></i>oltre 9 h</span>
+  <span><i class="pallino-mini" style="background:#cfd8dc"></i>nessun dato</span>
+</div>
+
+<main id="calendario"></main>
+
+<div class="modal" id="modal"><div class="scheda" id="scheda"></div></div>
+
+<script>
+const ANNO = 2027;
+const CHIAVE = 'agenda2027-dati';
+const MESI = ['Gennaio','Febbraio','Marzo','Aprile','Maggio','Giugno','Luglio','Agosto','Settembre','Ottobre','Novembre','Dicembre'];
+const GIORNI_SETT = ['Lun','Mar','Mer','Gio','Ven','Sab','Dom'];
+const GIORNI_ESTESI = ['Domenica','Lunedì','Martedì','Mercoledì','Giovedì','Venerdì','Sabato'];
+const CATEGORIE = [['allenamento','Allenamento'],['alimentazione','Alimentazione'],['infortuni','Infortuni'],['idee','Idee']];
+const TIPI = ['Compleanno','Appuntamento','Allenamento'];
+
+let dati = caricaDati();
+let giornoAperto = null;
+
+function caricaDati() {
+  try {
+    const d = JSON.parse(localStorage.getItem(CHIAVE));
+    if (d && d.giorni) return d;
+  } catch (e) {}
+  return { giorni: {} };
+}
+
+function salva() {
+  localStorage.setItem(CHIAVE, JSON.stringify(dati));
+}
+
+function chiave(a, m, g) {
+  return `${a}-${String(m + 1).padStart(2, '0')}-${String(g).padStart(2, '0')}`;
+}
+
+function giornoDati(k) {
+  if (!dati.giorni[k]) {
+    dati.giorni[k] = { sonno: null, allenamento: [], alimentazione: [], infortuni: [], idee: [], promemoria: [] };
+  }
+  return dati.giorni[k];
+}
+
+function coloreSonno(h) {
+  if (h === null || h === undefined) return '#cfd8dc';
+  if (h < 6) return '#e53935';
+  if (h < 7) return '#fb8c00';
+  if (h <= 9) return '#43a047';
+  return '#1e88e5';
+}
+
+function escapa(s) {
+  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function titoloData(k) {
+  const [a, m, g] = k.split('-').map(Number);
+  const dt = new Date(a, m - 1, g);
+  return `${GIORNI_ESTESI[dt.getDay()]} ${g} ${MESI[m - 1].toLowerCase()} ${a}`;
+}
+
+function disegnaCalendario() {
+  const oggi = new Date();
+  const kOggi = chiave(oggi.getFullYear(), oggi.getMonth(), oggi.getDate());
+  let html = '';
+  for (let m = 0; m < 12; m++) {
+    const primo = (new Date(ANNO, m, 1).getDay() + 6) % 7; // settimana da lunedì
+    const giorniMese = new Date(ANNO, m + 1, 0).getDate();
+    html += `<section class="mese"><h2>${MESI[m]}</h2><div class="griglia">`;
+    html += GIORNI_SETT.map(g => `<div class="gs">${g}</div>`).join('');
+    for (let i = 0; i < primo; i++) html += '<div></div>';
+    for (let g = 1; g <= giorniMese; g++) {
+      const k = chiave(ANNO, m, g);
+      const d = dati.giorni[k];
+      const h = d ? d.sonno : null;
+      const col = coloreSonno(h);
+      const testo = col === '#cfd8dc' ? '#37474f' : '#fff';
+      const haNote = d && (CATEGORIE.some(([c]) => (d[c] || []).length > 0) || (d.promemoria || []).length > 0);
+      html += `<button class="giorno${k === kOggi ? ' oggi' : ''}" style="background:${col};color:${testo}" onclick="apriGiorno('${k}')">${g}${haNote ? '<span class="punto"></span>' : ''}</button>`;
+    }
+    html += '</div></section>';
+  }
+  document.getElementById('calendario').innerHTML = html;
+}
+
+function apriGiorno(k) {
+  giornoAperto = k;
+  disegnaScheda();
+  document.getElementById('modal').classList.add('aperto');
+}
+
+function chiudiScheda() {
+  document.getElementById('modal').classList.remove('aperto');
+  giornoAperto = null;
+  disegnaCalendario();
+}
+
+function disegnaScheda() {
+  const k = giornoAperto;
+  const d = giornoDati(k);
+  let h = `<h3>${titoloData(k)}</h3>`;
+
+  h += `<div class="blocco"><h4>Ore di sonno</h4>
+    <div class="riga"><input type="number" min="0" max="24" step="0.5" inputmode="decimal" placeholder="es. 7.5"
+      value="${d.sonno === null ? '' : d.sonno}" onchange="salvaSonno(this.value)"></div>
+    <div class="info">Colore: rosso sotto 6 h, arancione 6–7 h, verde 7–9 h, blu oltre 9 h.</div></div>`;
+
+  for (const [c, nome] of CATEGORIE) {
+    h += `<div class="blocco"><h4>${nome}</h4>`;
+    h += d[c].map((t, i) => `<div class="voce"><span>${escapa(t)}</span><button class="del" onclick="eliminaVoce('${c}',${i})">×</button></div>`).join('');
+    h += `<div class="riga"><input type="text" id="nuovo-${c}" placeholder="Scrivi..."><button class="btn" onclick="aggiungiVoce('${c}')">+</button></div></div>`;
+  }
+
+  h += `<div class="blocco"><h4>Promemoria e appuntamenti</h4>`;
+  h += d.promemoria.map((p, i) => `<div class="voce"><span><small>${escapa(p.tipo)}</small>${escapa(p.testo)}</span><button class="del" onclick="eliminaPromemoria(${i})">×</button></div>`).join('');
+  h += `<div class="riga"><select id="nuovo-tipo">${TIPI.map(t => `<option>${t}</option>`).join('')}</select></div>
+    <div class="riga"><input type="text" id="nuovo-promemoria" placeholder="Es. Compleanno di Marco"><button class="btn" onclick="aggiungiPromemoria()">+</button></div></div>`;
+
+  h += `<button class="chiudi" onclick="chiudiScheda()">Chiudi</button>`;
+  document.getElementById('scheda').innerHTML = h;
+}
+
+function salvaSonno(v) {
+  const d = giornoDati(giornoAperto);
+  const n = parseFloat(v);
+  d.sonno = isNaN(n) ? null : n;
+  salva();
+}
+
+function aggiungiVoce(c) {
+  const t = document.getElementById('nuovo-' + c).value.trim();
+  if (!t) return;
+  giornoDati(giornoAperto)[c].push(t);
+  salva();
+  disegnaScheda();
+}
+
+function eliminaVoce(c, i) {
+  giornoDati(giornoAperto)[c].splice(i, 1);
+  salva();
+  disegnaScheda();
+}
+
+function aggiungiPromemoria() {
+  const testo = document.getElementById('nuovo-promemoria').value.trim();
+  if (!testo) return;
+  const tipo = document.getElementById('nuovo-tipo').value;
+  giornoDati(giornoAperto).promemoria.push({ tipo, testo });
+  salva();
+  disegnaScheda();
+}
+
+function eliminaPromemoria(i) {
+  giornoDati(giornoAperto).promemoria.splice(i, 1);
+  salva();
+  disegnaScheda();
+}
+
+function esporta() {
+  const blob = new Blob([JSON.stringify(dati, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'agenda-2027-backup.json';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+document.getElementById('esporta').addEventListener('click', esporta);
+document.getElementById('importa').addEventListener('click', () => document.getElementById('file').click());
+document.getElementById('file').addEventListener('change', async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  try {
+    const d = JSON.parse(await file.text());
+    if (!d || !d.giorni) throw new Error();
+    dati = d;
+    salva();
+    disegnaCalendario();
+    alert('Dati importati.');
+  } catch (err) {
+    alert('File di backup non valido.');
+  }
+  e.target.value = '';
+});
+
+document.getElementById('modal').addEventListener('click', e => {
+  if (e.target.id === 'modal') chiudiScheda();
+});
+
+disegnaCalendario();
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js');
+}
+</script>
+</body>
+</html>
